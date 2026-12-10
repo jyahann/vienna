@@ -169,6 +169,16 @@ sample using basis, funding and momentum. The run exports weekly membership,
 delisting decisions, positions, funding cash flows, and symbol attribution under
 `runs/cross-section/`.
 
+## Stress-test isolated margin
+
+```sh
+.venv/bin/vienna margin
+```
+
+The [isolated-margin study](docs/margin-stress.md) compares minute mark-price
+extremes with minute closes and trade-price extremes. It exports liquidation
+checks, funding cash flows, and collateral balances under `runs/margin/`.
+
 ## Verify
 
 ```sh
