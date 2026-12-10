@@ -11,6 +11,7 @@ from datetime import datetime, timedelta, timezone
 from io import BytesIO, TextIOWrapper
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from urllib.error import HTTPError, URLError
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 
@@ -84,20 +85,30 @@ def _load_month(
     return times, opens, closes, archive
 
 
-def _archive(url: str, path: Path) -> tuple[bytes, Archive]:
+def _download(url: str) -> bytes:
+    try:
+        with urlopen(url, timeout=25) as response:
+            return response.read()
+    except HTTPError as error:
+        if error.code not in {429, 500, 502, 503, 504}:
+            raise
+    except (TimeoutError, URLError):
+        pass
+    with urlopen(url, timeout=25) as response:
+        return response.read()
+
+
+def _archive(url: str, path: Path, expected: str | None = None) -> tuple[bytes, Archive]:
     checksum_path = path.with_suffix(".zip.CHECKSUM")
-    if path.is_file() and checksum_path.is_file():
+    if path.is_file() and (expected is not None or checksum_path.is_file()):
         content = path.read_bytes()
-        checksum = checksum_path.read_text(encoding="ascii")
-        digest = _digest(checksum)
+        digest = expected or _digest(checksum_path.read_text(encoding="ascii"))
         if hashlib.sha256(content).hexdigest() == digest:
             return content, Archive(url, digest)
 
-    with urlopen(url + ".CHECKSUM", timeout=25) as response:
-        checksum = response.read().decode("ascii")
+    checksum = expected or _download(url + ".CHECKSUM").decode("ascii")
     digest = _digest(checksum)
-    with urlopen(url, timeout=25) as response:
-        content = response.read()
+    content = _download(url)
     if hashlib.sha256(content).hexdigest() != digest:
         raise ValueError("archive failed SHA-256 verification")
 
@@ -125,12 +136,12 @@ def _write_atomic(path: Path, content: bytes) -> None:
 
 
 def _read_month(
-    content: bytes, name: str, month: str
+    content: bytes, name: str, month: str, interval_ms: int = HOUR_MS, *, verify_close: bool = False
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     start = datetime.strptime(month, "%Y-%m").replace(tzinfo=timezone.utc)
     end = (start + timedelta(days=32)).replace(day=1)
     expected = np.arange(
-        int(start.timestamp() * 1000), int(end.timestamp() * 1000), HOUR_MS
+        int(start.timestamp() * 1000), int(end.timestamp() * 1000), interval_ms
     )
 
     with ZipFile(BytesIO(content)) as archive:
@@ -141,14 +152,17 @@ def _read_month(
             if first and first[0] != "open_time":
                 rows.insert(0, first)
     if len(rows) != len(expected) or any(len(row) != 12 for row in rows):
-        raise ValueError("expected a complete month of hourly 12-column candles")
+        raise ValueError("expected a complete month of 12-column candles")
     timestamps = np.array([int(row[0]) for row in rows], dtype=np.int64)
-    if np.array_equal(timestamps, expected * 1000):
-        timestamps //= 1000
-    if not np.array_equal(timestamps, expected):
-        raise ValueError("hourly timestamps are missing, duplicated, or out of order")
+    scale = 1000 if np.array_equal(timestamps, expected * 1000) else 1
+    if not np.array_equal(timestamps, expected * scale):
+        raise ValueError("candle timestamps are missing, duplicated, out of order, or in mixed units")
+    if verify_close:
+        close_times = np.array([int(row[6]) for row in rows], dtype=np.int64)
+        if not np.array_equal(close_times, (expected + interval_ms) * scale - 1):
+            raise ValueError("candle closing timestamps are inconsistent")
 
     prices = np.array([(float(row[1]), float(row[4])) for row in rows])
     if not np.all(np.isfinite(prices) & (prices > 0)):
         raise ValueError("open and close prices must be finite and positive")
-    return timestamps, prices[:, 0], prices[:, 1]
+    return expected, prices[:, 0], prices[:, 1]
