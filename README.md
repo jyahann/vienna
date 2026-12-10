@@ -125,6 +125,17 @@ to later control windows and measures trade flow, delayed price movement, and
 top-of-book spreads. The run exports `events.csv`, `open-interest.csv`, and
 `metrics.json` under `runs/funding-microstructure/`.
 
+## Compare carry across venues
+
+```sh
+.venv/bin/vienna inventory
+.venv/bin/vienna carry-venues
+```
+
+The [Binance and Bybit comparison](docs/carry-venues.md) runs identical carry
+rules on common dates. It exports funding, signals, execution ledgers, and
+paired statistics under `runs/carry-venues/`.
+
 ## Verify
 
 ```sh
