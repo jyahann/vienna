@@ -125,6 +125,16 @@ to later control windows and measures trade flow, delayed price movement, and
 top-of-book spreads. The run exports `events.csv`, `open-interest.csv`, and
 `metrics.json` under `runs/funding-microstructure/`.
 
+## Compare maker and taker execution
+
+```sh
+.venv/bin/vienna maker
+```
+
+The [maker execution study](docs/maker-execution.md) replays Binance five-level
+books and trades under two queue assumptions. The run separates price and fee
+effects and records each partial fill and its source trade in `runs/maker/`.
+
 ## Compare carry across venues
 
 ```sh
