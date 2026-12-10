@@ -16,6 +16,17 @@ class Forecasts:
     refits: int
 
 
+def ridge_predict(train: np.ndarray, target: np.ndarray, test: np.ndarray, alpha: float) -> np.ndarray:
+    center = train.mean(axis=0)
+    scale = train.std(axis=0)
+    scale[scale == 0] = 1
+    train = (train - center) / scale
+    intercept = target.mean()
+    penalty = alpha * np.eye(train.shape[1])
+    weights = np.linalg.solve(train.T @ train + penalty, train.T @ (target - intercept))
+    return (test - center) / scale @ weights + intercept
+
+
 def walk_forward(
     returns: np.ndarray, *, lags: int, initial_hours: int, refit_hours: int, alpha: float
 ) -> Forecasts:
@@ -35,17 +46,8 @@ def walk_forward(
 
     for origin in range(first_test, len(labels), refit_hours):
         stop = min(origin + refit_hours, len(labels))
-        train = features[:origin]
-        center = train.mean(axis=0)
-        scale = train.std(axis=0)
-        scale[scale == 0] = 1
-        train = (train - center) / scale
-        target = labels[:origin]
-        intercept = target.mean()
-        penalty = alpha * np.eye(lags)
-        weights = np.linalg.solve(train.T @ train + penalty, train.T @ (target - intercept))
-        ridge[origin - first_test : stop - first_test] = (
-            (features[origin:stop] - center) / scale @ weights + intercept
+        ridge[origin - first_test : stop - first_test] = ridge_predict(
+            features[:origin], labels[:origin], features[origin:stop], alpha
         )
         refits += 1
 
