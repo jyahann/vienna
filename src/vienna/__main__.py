@@ -24,7 +24,12 @@ def main() -> None:
 
         inventory_main(sys.argv[2:])
         return
-    parser = argparse.ArgumentParser(description=__doc__, epilog="Subcommand: vienna inventory --help")
+    if sys.argv[1:2] == ["research"]:
+        from .research import main as research_main
+
+        research_main(sys.argv[2:])
+        return
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Subcommands: vienna inventory, vienna research")
     parser.add_argument("--symbol", default="BTCUSDT")
     parser.add_argument("--start", default="2025-01", help="first archive month (YYYY-MM)")
     parser.add_argument("--end", default="2025-12", help="last archive month (YYYY-MM)")
