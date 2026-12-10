@@ -17,6 +17,7 @@ class MarginReplayTests(unittest.TestCase):
         self.assertEqual(outcome.breach.minute_ms, MINUTE_MS)
         self.assertIsNone(outcome.breach.exact_ms)
         self.assertEqual(outcome.pnl_usdt, -1010.)
+        self.assertIs(type(outcome.terminal_without_liquidation_usdt), float)
         self.assertGreater(outcome.terminal_without_liquidation_usdt, 0.)
         for control in (MODES[2], MODES[3]):
             self.assertIsNone(replay(0, marks, trades, [], position, control).breach)

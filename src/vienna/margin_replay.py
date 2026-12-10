@@ -170,8 +170,9 @@ def replay(
                   or observe(exit_minute, reference[-1, 0], "scheduled exit reference", exit_ms))
     fee_rate = FEE_BPS / 10_000
     entry_cost = abs(qty) * position.entry * fee_rate
-    exit_cost = abs(qty) * trade[-1, 0] * fee_rate
-    terminal_price = qty * (trade[-1, 0] - position.entry)
+    terminal_fill = float(trade[-1, 0])
+    exit_cost = abs(qty) * terminal_fill * fee_rate
+    terminal_price = qty * (terminal_fill - position.entry)
     paid = fsum(event.paid_to_wallet_usdt for event in funding)
     terminal_funding = fsum(-qty * event.mark * event.rate for event in applicable) if mode.pays_funding else 0.0
     counterfactual = terminal_price + terminal_funding - entry_cost - exit_cost
