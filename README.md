@@ -136,6 +136,17 @@ The [Binance and Bybit comparison](docs/carry-venues.md) runs identical carry
 rules on common dates. It exports funding, signals, execution ledgers, and
 paired statistics under `runs/carry-venues/`.
 
+## Run the dated-futures study
+
+```sh
+.venv/bin/vienna dated
+```
+
+The [CL and VX study](docs/dated-futures.md) compares trend, curve carry, and
+calendar spreads using individual contract settlements. Its outputs under
+`runs/dated-futures/` include expiration metadata, both sides of each roll, and
+daily variation margin.
+
 ## Verify
 
 ```sh
