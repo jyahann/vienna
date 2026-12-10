@@ -108,6 +108,8 @@ def read_windows(cache: Path, symbol: str, day: str, kind: str) -> tuple[dict, d
     header = BOOK if book else TRADE
     rows = kept = duplicates = trade_gaps = exchange_inversions = invalid_books = 0
     first = previous = previous_exchange = previous_id = None
+    gap_windows, seen = set(), {}
+    current_window = None
     with gzip.open(path, "rt", encoding="utf-8", newline="") as source:
         reader = csv.reader(source)
         if next(reader, None) != header:
@@ -132,14 +134,21 @@ def read_windows(cache: Path, symbol: str, day: str, kind: str) -> tuple[dict, d
                 record = Book(arrived, exchange, bids, asks)
             else:
                 identifier, side, price, size = int(row[4]), row[5], float(row[6]), float(row[7])
-                if previous_id is not None and (identifier == previous_id[0] and grid == previous_id[1]):
-                    if (exchange, side, price, size) != previous_id[2]:
+                if grid != current_window:
+                    current_window = grid
+                    previous_id = None
+                    seen.clear()
+                details = (exchange, side, price, size)
+                if identifier in seen:
+                    if details != seen[identifier]:
                         raise ValueError(f"conflicting duplicate trade ID in {path}")
                     duplicates += 1
                     continue
-                if previous_id is not None and grid == previous_id[1]:
-                    trade_gaps += identifier != previous_id[0] + 1
-                previous_id = (identifier, grid, (exchange, side, price, size))
+                if previous_id is not None and identifier != previous_id + 1:
+                    trade_gaps += 1
+                    gap_windows.add(grid)
+                seen[identifier] = details
+                previous_id = identifier
                 if not (side in {"buy", "sell"} and math.isfinite(price * size) and price > 0 and size > 0):
                     raise ValueError(f"invalid aggressor, price or quantity in {path}")
                 record = Trade(arrived, exchange, side, price, size)
@@ -149,4 +158,5 @@ def read_windows(cache: Path, symbol: str, day: str, kind: str) -> tuple[dict, d
         raise ValueError(f"empty file: {path}")
     return windows, manifest | {"rows": rows, "window_rows": kept, "duplicate_window_trades": duplicates,
                                 "window_trade_id_discontinuities": trade_gaps, "exchange_clock_inversions": exchange_inversions,
+                                "trade_id_gap_windows_us": sorted(gap_windows),
                                 "invalid_window_books": invalid_books, "first_arrival_us": first, "last_arrival_us": previous}
