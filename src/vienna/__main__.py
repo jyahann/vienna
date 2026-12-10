@@ -34,8 +34,13 @@ def main() -> None:
 
         microstructure_main(sys.argv[2:])
         return
+    if sys.argv[1:2] == ["carry-venues"]:
+        from .venue_carry import main as venue_carry_main
+
+        venue_carry_main(sys.argv[2:])
+        return
     parser = argparse.ArgumentParser(
-        description=__doc__, epilog="Subcommands: vienna inventory, vienna research, vienna microstructure",
+        description=__doc__, epilog="Subcommands: vienna inventory, vienna research, vienna microstructure, vienna carry-venues",
     )
     parser.add_argument("--symbol", default="BTCUSDT")
     parser.add_argument("--start", default="2025-01", help="first archive month (YYYY-MM)")
