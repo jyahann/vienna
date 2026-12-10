@@ -39,8 +39,13 @@ def main() -> None:
 
         venue_carry_main(sys.argv[2:])
         return
+    if sys.argv[1:2] == ["dated"]:
+        from .dated_study import main as dated_main
+
+        dated_main(sys.argv[2:])
+        return
     parser = argparse.ArgumentParser(
-        description=__doc__, epilog="Subcommands: vienna inventory, vienna research, vienna microstructure, vienna carry-venues",
+        description=__doc__, epilog="Subcommands: inventory, research, microstructure, carry-venues, dated",
     )
     parser.add_argument("--symbol", default="BTCUSDT")
     parser.add_argument("--start", default="2025-01", help="first archive month (YYYY-MM)")
