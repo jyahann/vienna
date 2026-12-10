@@ -29,7 +29,14 @@ def main() -> None:
 
         research_main(sys.argv[2:])
         return
-    parser = argparse.ArgumentParser(description=__doc__, epilog="Subcommands: vienna inventory, vienna research")
+    if sys.argv[1:2] == ["microstructure"]:
+        from .microstructure import main as microstructure_main
+
+        microstructure_main(sys.argv[2:])
+        return
+    parser = argparse.ArgumentParser(
+        description=__doc__, epilog="Subcommands: vienna inventory, vienna research, vienna microstructure",
+    )
     parser.add_argument("--symbol", default="BTCUSDT")
     parser.add_argument("--start", default="2025-01", help="first archive month (YYYY-MM)")
     parser.add_argument("--end", default="2025-12", help="last archive month (YYYY-MM)")

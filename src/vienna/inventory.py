@@ -55,13 +55,19 @@ class InventoryRow:
     sha256: str | None
 
 
+@dataclass(frozen=True)
+class ArchiveObject:
+    size: int
+    last_modified: str
+
+
 def validate_symbol(symbol: str) -> str:
     if re.fullmatch(r"[A-Z0-9]{2,24}", symbol) is None:
         raise ValueError("symbol must contain 2 to 24 uppercase letters or digits")
     return symbol
 
 
-def _list_objects(prefix: str) -> dict[str, int]:
+def _list_objects(prefix: str) -> dict[str, ArchiveObject]:
     namespace = {"s3": "http://s3.amazonaws.com/doc/2006-03-01/"}
     query = {"list-type": "2", "prefix": prefix}
     objects = {}
@@ -71,16 +77,17 @@ def _list_objects(prefix: str) -> dict[str, int]:
         for item in page.findall("s3:Contents", namespace):
             key = item.findtext("s3:Key", namespaces=namespace)
             size = item.findtext("s3:Size", namespaces=namespace)
-            if key is None or size is None:
+            modified = item.findtext("s3:LastModified", namespaces=namespace)
+            if key is None or size is None or modified is None:
                 raise ValueError(f"invalid inventory entry for {prefix}")
-            objects[key] = int(size)
+            objects[key] = ArchiveObject(int(size), modified)
         token = page.findtext("s3:NextContinuationToken", namespaces=namespace)
         if not token:
             return objects
         query["continuation-token"] = token
 
 
-def _inventory_row(item: tuple[str, str, str, str, dict[str, int]]) -> InventoryRow:
+def _inventory_row(item: tuple[str, str, str, str, dict[str, ArchiveObject]]) -> InventoryRow:
     symbol, series, month, key, objects = item
     url = f"{CDN}/{key}"
     checksum_key = key + ".CHECKSUM"
@@ -92,7 +99,7 @@ def _inventory_row(item: tuple[str, str, str, str, dict[str, int]]) -> Inventory
         with urlopen(url + ".CHECKSUM", timeout=25) as response:
             checksum = response.read().decode("ascii")
         digest = _digest(checksum)
-    return InventoryRow(symbol, series, month, url, status, objects.get(key), digest)
+    return InventoryRow(symbol, series, month, url, status, objects[key].size if key in objects else None, digest)
 
 
 def inventory(symbols: tuple[str, ...], start: str, end: str) -> dict:
