@@ -152,4 +152,5 @@ def summarize_dated(ledger: list[dict], initial_equity: float) -> dict:
         "traded_contract_sides": sum(row["trade_sides"] for row in ledger),
         "roll_days": sum(row["roll"] for row in ledger),
         "exposed_sessions": sum(bool(row["positions"]) for row in ledger),
+        "first_nonpositive_equity": next((row["trade_date"] for row in ledger if row["equity"] <= 0), None),
     }

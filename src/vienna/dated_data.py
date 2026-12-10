@@ -8,10 +8,10 @@ import hashlib
 import json
 import math
 import re
-from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, timedelta
+from functools import cache as memoize
 from io import StringIO
 from pathlib import Path
 from urllib.error import HTTPError
@@ -45,6 +45,7 @@ class DatedMarket:
     contracts: dict[str, Contract]
     settlement: dict[date, dict[str, float]]
     archives: tuple[Archive, ...]
+    carried_holidays: tuple[date, ...] = ()
 
     @property
     def sessions(self) -> list[date]:
@@ -89,13 +90,56 @@ def _eia(route: str, series: str, start: date, end: date, cache: Path) -> tuple[
     return values, archive
 
 
-def cl_expiry(delivery: date, sessions: list[date]) -> date:
-    """Three business days before the 25th or its preceding business day."""
+def _nth_weekday(year: int, month: int, weekday: int, ordinal: int) -> date:
+    first = date(year, month, 1)
+    return first + timedelta(days=(weekday - first.weekday()) % 7 + 7 * (ordinal - 1))
+
+
+def _observed(day: date) -> date:
+    if day.weekday() == calendar.SATURDAY:
+        return day - timedelta(days=1)
+    if day.weekday() == calendar.SUNDAY:
+        return day + timedelta(days=1)
+    return day
+
+
+def _good_friday(year: int) -> date:
+    # Gregorian computus, followed by the Friday before Easter Sunday.
+    century, year_of_century = divmod(year, 100)
+    golden_number = year % 19
+    lunar_correction = (19 * golden_number + century - century // 4 - (century - (century + 8) // 25 + 1) // 3 + 15) % 30
+    weekday_correction = (32 + 2 * (century % 4) + 2 * (year_of_century // 4) - lunar_correction - year_of_century % 4) % 7
+    correction = (golden_number + 11 * lunar_correction + 22 * weekday_correction) // 451
+    month, day = divmod(lunar_correction + weekday_correction - 7 * correction + 114, 31)
+    return date(year, month, day + 1) - timedelta(days=2)
+
+
+@memoize
+def _nymex_holidays(year: int) -> set[date]:
+    may_end = date(year, 5, 31)
+    days = {
+        _observed(date(year, 1, 1)), _observed(date(year + 1, 1, 1)),
+        _nth_weekday(year, 1, calendar.MONDAY, 3), _nth_weekday(year, 2, calendar.MONDAY, 3),
+        _good_friday(year), may_end - timedelta(days=may_end.weekday()),
+        _observed(date(year, 7, 4)), _nth_weekday(year, 9, calendar.MONDAY, 1),
+        _nth_weekday(year, 11, calendar.THURSDAY, 4), _observed(date(year, 12, 25)),
+    }
+    if year >= 2022:
+        days.add(_observed(date(year, 6, 19)))
+    return days
+
+
+def cl_expiry(delivery: date) -> date:
+    """Apply the NYMEX last-trade rule independently of EIA quote coverage."""
     anchor = month_offset(delivery, -1).replace(day=25)
-    anchor_index = bisect_right(sessions, anchor) - 1
-    if anchor_index < 3 or anchor > sessions[-1]:
-        raise ValueError(f"settlement calendar does not cover CL maturity {delivery:%Y-%m}")
-    return sessions[anchor_index - 3]
+    elapsed = 0
+    day = anchor
+    while True:
+        if day.weekday() < calendar.SATURDAY and day not in _nymex_holidays(day.year):
+            if elapsed == 3:
+                return day
+            elapsed += 1
+        day -= timedelta(days=1)
 
 
 def load_cl(start: date, end: date, cache: Path) -> DatedMarket:
@@ -106,31 +150,32 @@ def load_cl(start: date, end: date, cache: Path) -> DatedMarket:
     settle_days = sorted(ranked[0][0])
     if any(set(values) != set(settle_days) for values, _ in ranked):
         raise ValueError("EIA CL ranks have different settlement calendars")
-    spot_dates, spot_archive = _eia("spt", "RWTC", end + timedelta(days=1), month_offset(end, 5), cache)
-    calendar_days = settle_days + sorted(spot_dates)
     prices = {}
     contracts = {}
+    carried_holidays = []
+    previous_curve = None
     for day in settle_days:
+        curve = tuple(values[day] for values, _ in ranked)
+        carried = day in _nymex_holidays(day.year) and curve == previous_curve
+        previous_curve = curve
         if day < start:
             continue
+        if carried:
+            carried_holidays.append(day)
+            continue
         first = month_offset(day, 1)
-        if day > cl_expiry(first, calendar_days):
+        if day > cl_expiry(first):
             first = month_offset(first, 1)
         current = {}
-        for rank, (values, _) in enumerate(ranked):
+        for rank, value in enumerate(curve):
             delivery = month_offset(first, rank)
             key = f"CL{MONTH_CODES[delivery.month - 1]}{delivery.year}"
             if key not in contracts:
-                expiry = cl_expiry(delivery, calendar_days)
-                anchor = month_offset(delivery, -1).replace(day=25)
-                if expiry <= end < anchor:
-                    raise ValueError(f"CL roll boundary for {key} needs an independently covered settlement calendar")
-                method = "EIA settlement-session calendar" if anchor <= end else "EIA WTI spot-session proxy after selected cutoff"
-                contracts[key] = Contract(key, delivery.strftime("%Y-%m"), expiry, method)
-            current[key] = values[day]
+                contracts[key] = Contract(key, delivery.strftime("%Y-%m"), cl_expiry(delivery), "NYMEX last-trade rule with US holidays")
+            current[key] = value
         prices[day] = current
     return DatedMarket("CL", "NYMEX", "America/New_York", "14:30", 1000, 0.01, 20.0,
-                       contracts, prices, tuple(source for _, source in ranked) + (spot_archive,))
+                       contracts, prices, tuple(source for _, source in ranked), tuple(carried_holidays))
 
 
 def vx_nominal_expiry(delivery: date) -> date:
@@ -144,10 +189,10 @@ def _vx_contract(delivery: date, end: date, cache: Path) -> tuple[Contract, dict
     # A holiday can move expiry earlier. The official file's monthly label
     # distinguishes the correct expiration from a nearby weekly contract.
     expected = re.compile(rf"{MONTH_CODES[delivery.month - 1]}\s*\({calendar.month_abbr[delivery.month]} {delivery.year}\)")
-    for offset in range(4):
-        expiry = nominal - timedelta(days=offset)
-        if expiry.weekday() >= calendar.SATURDAY:
-            continue
+    candidates = [nominal - timedelta(days=offset) for offset in range(4)]
+    candidates = [day for day in candidates if day.weekday() < calendar.SATURDAY]
+    candidates.sort(key=lambda day: not (cache / "cboe" / f"VX_{day}.csv").is_file())
+    for expiry in candidates:
         url = f"{CBOE_ROOT}/VX_{expiry}.csv"
         try:
             content, archive = _snapshot(url, cache / "cboe" / f"VX_{expiry}.csv")

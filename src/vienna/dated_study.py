@@ -83,6 +83,7 @@ def _market_study(market: DatedMarket, destination: Path, output: ResearchOutput
         "sizing_floor_points": market.sizing_floor_points,
         "first_session": days[0], "last_session": days[-1], "sessions": len(days),
         "contracts": len(market.contracts),
+        "excluded_carried_holidays": market.carried_holidays,
         "negative_settlement_count": sum(price < 0 for panel in market.settlement.values() for price in panel.values()),
         "source_snapshots": [asdict(archive) for archive in market.archives],
         "windows": outcomes,

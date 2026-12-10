@@ -39,6 +39,7 @@ class DatedFuturesTests(unittest.TestCase):
         self.assertEqual(ledger[1]["variation_margin"], 750)
 
     def test_contract_month_rules(self):
-        sessions = [date(2020, 4, day) for day in (20, 21, 22, 23, 24, 27)]
-        self.assertEqual(cl_expiry(date(2020, 5, 1), sessions), date(2020, 4, 21))
+        self.assertEqual(cl_expiry(date(2020, 5, 1)), date(2020, 4, 21))
+        self.assertEqual(cl_expiry(date(2017, 12, 1)), date(2017, 11, 20))
+        self.assertEqual(cl_expiry(date(2024, 7, 1)), date(2024, 6, 20))
         self.assertEqual(vx_nominal_expiry(date(2026, 11, 1)), date(2026, 11, 18))
