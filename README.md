@@ -110,7 +110,8 @@ Each phase writes `metrics.json`, forecast CSVs and execution ledgers under
 cost assumptions, missing observations and paired comparisons. The compressed
 ledgers reconcile signed price and funding cash flows with commissions, spread,
 slippage, execution timing and equity. See `vienna research --help` for a
-custom date window or output directory.
+custom date window or output directory. The [first-pass results](docs/first-pass-results.md)
+summarize both historical windows.
 
 ## Verify
 
