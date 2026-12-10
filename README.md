@@ -147,6 +147,18 @@ calendar spreads using individual contract settlements. Its outputs under
 `runs/dated-futures/` include expiration metadata, both sides of each roll, and
 daily variation margin.
 
+## Study cross-sectional perpetual signals
+
+```sh
+.venv/bin/vienna cross-section data
+.venv/bin/vienna cross-section run
+```
+
+The [Binance cross-sectional study](docs/cross-section.md) ranks a historical
+sample using basis, funding and momentum. The run exports weekly membership,
+delisting decisions, positions, funding cash flows, and symbol attribution under
+`runs/cross-section/`.
+
 ## Verify
 
 ```sh
