@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import gzip
+from io import TextIOWrapper
 from pathlib import Path
 
 import numpy as np
@@ -22,7 +23,9 @@ class ResearchOutput:
     def rows(self, path: Path, columns: dict[str, np.ndarray]) -> None:
         destination = self.directory / path
         destination.parent.mkdir(parents=True, exist_ok=True)
-        with gzip.open(destination, "wt", newline="", compresslevel=3) as stream:
+        with (destination.open("wb") as raw,
+              gzip.GzipFile(fileobj=raw, filename="", mode="wb", compresslevel=3, mtime=0) as compressed,
+              TextIOWrapper(compressed, encoding="utf-8", newline="") as stream):
             writer = csv.writer(stream)
             writer.writerow(columns)
             writer.writerows(zip(*columns.values(), strict=True))

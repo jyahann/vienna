@@ -31,6 +31,12 @@ def _qlike(realized: np.ndarray, forecast: np.ndarray) -> np.ndarray:
     return ratio - np.log(ratio) - 1
 
 
+def har_inputs(close_prices: np.ndarray) -> tuple[np.ndarray, list[np.ndarray], np.ndarray]:
+    squared = np.r_[np.nan, np.diff(np.log(close_prices)) ** 2]
+    lagged = [np.r_[np.full(hours, np.nan), window_variance(squared, hours)[:-1]] for hours in (24, 168, 720)]
+    return squared, lagged, np.log(np.maximum(np.column_stack(lagged), VARIANCE_FLOOR))
+
+
 def run_volatility(symbol, series, funding, start: str, protocol: Protocol, output: ResearchOutput) -> dict:
     perp = series["perp_hour"]
     time = perp.open_time_ms
@@ -42,9 +48,7 @@ def run_volatility(symbol, series, funding, start: str, protocol: Protocol, outp
     basis = closing_basis(perp, series["index_hour"])
     results = {}
     for name, prices in market_specs:
-        squared = np.r_[np.nan, np.diff(np.log(prices.close_price)) ** 2]
-        lagged = [np.r_[np.full(hours, np.nan), window_variance(squared, hours)[:-1]] for hours in (24, 168, 720)]
-        har = np.log(np.maximum(np.column_stack(lagged), VARIANCE_FLOOR))
+        squared, lagged, har = har_inputs(prices.close_price)
         extended = np.column_stack([har, rate, age, basis])
         results[name] = {}
         for days in protocol.volatility_days:
