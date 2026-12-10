@@ -8,7 +8,7 @@ import hashlib
 import json
 import math
 import re
-from bisect import bisect_left, bisect_right
+from bisect import bisect_right
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import date, timedelta
@@ -152,7 +152,9 @@ def _vx_contract(delivery: date, end: date, cache: Path) -> tuple[Contract, dict
         try:
             content, archive = _snapshot(url, cache / "cboe" / f"VX_{expiry}.csv")
         except HTTPError as error:
-            if error.code == 404:
+            # The public CDN returns an S3 AccessDenied document for missing
+            # dates, including nominal Wednesdays shifted by a holiday.
+            if error.code == 404 or (error.code == 403 and b"<Code>AccessDenied</Code>" in error.read(512)):
                 continue
             raise
         reader = csv.DictReader(StringIO(content.decode("utf-8-sig")))
