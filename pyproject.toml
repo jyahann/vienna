@@ -19,4 +19,4 @@ vienna = "vienna.__main__:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
-vienna = ["report.html"]
+vienna = ["report.html", "prospective-history.json"]
