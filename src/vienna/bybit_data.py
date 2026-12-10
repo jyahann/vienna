@@ -7,6 +7,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
+from time import sleep
 from urllib.parse import urlencode
 
 import numpy as np
@@ -35,11 +36,19 @@ def _request(endpoint: str, cache: Path, **parameters) -> tuple[dict, int, Archi
     key = hashlib.sha256(query.encode()).hexdigest()
     path = cache / endpoint.replace("/", "-") / f"{key}.json"
     cached = path.is_file()
-    content = path.read_bytes() if cached else _download(url)
-    body = json.loads(content)
+    if cached:
+        content = path.read_bytes()
+        body = json.loads(content)
+    else:
+        for attempt in range(4):
+            content = _download(url)
+            body = json.loads(content)
+            if body.get("retCode") not in {429, 10000, 10006, 10016} or attempt == 3:
+                break
+            sleep(0.5 * 2**attempt)
     result = body.get("result")
     if body.get("retCode") != 0 or not isinstance(result, dict) or not isinstance(result.get("list"), list):
-        raise ValueError(f"Bybit {endpoint}: {body.get('retCode')} {body.get('retMsg')}")
+        raise ValueError(f"Bybit {endpoint} ({query}): {body.get('retCode')} {body.get('retMsg')}")
     if not cached:
         path.parent.mkdir(parents=True, exist_ok=True)
         _write_atomic(path, content)
