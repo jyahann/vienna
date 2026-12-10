@@ -54,8 +54,13 @@ def main() -> None:
 
         maker_main(sys.argv[2:])
         return
+    if sys.argv[1:2] == ["margin"]:
+        from .margin_study import main as margin_main
+
+        margin_main(sys.argv[2:])
+        return
     parser = argparse.ArgumentParser(
-        description=__doc__, epilog="Subcommands: inventory, research, microstructure, carry-venues, dated, cross-section, maker",
+        description=__doc__, epilog="Subcommands: inventory, research, microstructure, carry-venues, dated, cross-section, maker, margin",
     )
     parser.add_argument("--symbol", default="BTCUSDT")
     parser.add_argument("--start", default="2025-01", help="first archive month (YYYY-MM)")
