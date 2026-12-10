@@ -53,7 +53,7 @@ def _har(symbol: str, perp: Candles, first: int, stop: int, output: ResearchOutp
     time = perp.open_time_ms
     squared, lagged, features = har_inputs(perp.close_price)
     forecasts = {}
-    for days, past in zip(PROTOCOL.volatility_days, lagged, strict=False):
+    for days, past in zip(PROTOCOL.volatility_days, lagged[:2], strict=True):
         hours = days * 24
         stamps = np.arange(first, stop - hours * HOUR_MS + DAY_MS, DAY_MS)
         rows = np.searchsorted(time, stamps)
