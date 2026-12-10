@@ -89,6 +89,29 @@ The [literature review](docs/futures-research.md) and
 [implementation roadmap](docs/research-roadmap.md) cover perpetual futures
 data, execution, and the first experiments to run. Both are written in Russian.
 
+## Run the multi-market study
+
+```sh
+.venv/bin/vienna inventory
+.venv/bin/vienna research --phase validation
+.venv/bin/vienna research --phase holdout
+```
+
+The inventory records the published SHA-256 for each available Binance archive.
+The study uses 2021–2024 for initial training, January–December 2025 for
+validation, and January–November 2026 for the historical holdout. It refits
+weekly using outcomes available at each refit. The trade simulation uses the
+same BTCUSDT, ETHUSDT, and SOLUSDT signals under boundary fills, one-minute
+delayed fills, and stressed costs. Spot–perp carry also tests a delayed spot leg
+and adverse funding and basis scenarios.
+
+Each phase writes `metrics.json`, forecast CSVs and execution ledgers under
+`runs/research-<phase>/`. The metrics include the data hashes, source revision,
+cost assumptions, missing observations and paired comparisons. The compressed
+ledgers reconcile signed price and funding cash flows with commissions, spread,
+slippage, execution timing and equity. See `vienna research --help` for a
+custom date window or output directory.
+
 ## Verify
 
 ```sh
