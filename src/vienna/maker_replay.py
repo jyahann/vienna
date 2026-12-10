@@ -90,12 +90,14 @@ def passive_fills(
     return fills
 
 
-def _cost(side: str, quantity: float, mid: float, maker: float, taker: float | None) -> float | None:
+def _cost(side: str, quantity: float, mid: float, maker: float, taker: float | None) -> dict:
     if taker is None:
-        return None
+        return {"price_cost_bps": None, "fee_cost_bps": None, "cost_bps": None}
     sign = 1 if side == "buy" else -1
     value = mid * quantity
-    return (sign * (maker + taker - value) * 10_000 + maker * MAKER_FEE_BPS + taker * TAKER_FEE_BPS) / value
+    price = sign * (maker + taker - value) * 10_000 / value
+    fee = (maker * MAKER_FEE_BPS + taker * TAKER_FEE_BPS) / value
+    return {"price_cost_bps": price, "fee_cost_bps": fee, "cost_bps": price + fee}
 
 
 def _markout(books: list[Book], stamps: list[int], fills: list[Fill], side: str, limit: float) -> tuple:
@@ -141,8 +143,8 @@ def replay(books: list[Book], trades: list[Trade], decision: int, side: str, qua
         marked, markout = _markout(books, stamps, fills, side, limit)
         orders.append(common | {"mode": mode, "status": status, "maker_qty": maker_qty,
                                 "maker_notional": maker_notional, "taker_notional": fallback,
-                                "cost_bps": _cost(side, quantity, mid, maker_notional, fallback),
-                                "markout_qty": marked, "markout_bps": markout})
+                                "markout_qty": marked, "markout_bps": markout}
+                      | _cost(side, quantity, mid, maker_notional, fallback))
         audit.extend(common | {"mode": mode, "fill_arrival_us": fill.arrival, "fill_exchange_us": fill.exchange,
                                "fill_qty": fill.amount} for fill in fills)
     return orders, audit

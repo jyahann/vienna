@@ -39,5 +39,7 @@ class MakerReplayTests(unittest.TestCase):
         self.assertAlmostEqual(rows[1]["maker_qty"], 0.5)
         self.assertAlmostEqual(rows[1]["taker_notional"], 50.5)
         self.assertAlmostEqual(rows[1]["cost_bps"], 3.515)
+        self.assertAlmostEqual(rows[1]["price_cost_bps"], 0.0)
+        self.assertAlmostEqual(rows[1]["fee_cost_bps"], 3.515)
         self.assertAlmostEqual(rows[0]["cost_bps"], 105.05)
         self.assertEqual(len(ledger), 2)

@@ -47,11 +47,13 @@ def _summarize(groups: list[dict], *, clean_only: bool) -> dict:
     if not common:
         return summary
     baseline = np.array([group[MODES[0]]["cost_bps"] for group in common])
+    baseline_price = np.array([group[MODES[0]]["price_cost_bps"] for group in common])
     for strategy in MODES:
         selected = [group[strategy] for group in common]
         posted = [row for row in selected if row["status"] == "posted"]
         costs = np.array([row["cost_bps"] for row in selected])
         spread = costs - baseline
+        price_spread = np.array([row["price_cost_bps"] for row in selected]) - baseline_price
         marked = [(row["markout_qty"] * row["limit"], row["markout_bps"]) for row in selected if row["markout_bps"] is not None]
         total_marked = sum(amount for amount, _ in marked)
         summary["modes"][strategy] = {
@@ -59,6 +61,8 @@ def _summarize(groups: list[dict], *, clean_only: bool) -> dict:
             "full_maker_fill": sum(row["target_qty"] - row["maker_qty"] <= EPSILON for row in posted),
             "mean_maker_fraction_of_target": float(np.mean([row["maker_qty"] / row["target_qty"] for row in selected])),
             "mean_cost_bps": float(costs.mean()), "mean_delta_to_taker_bps": float(spread.mean()),
+            "mean_price_delta_to_taker_bps": float(price_spread.mean()),
+            "mean_fee_delta_to_taker_bps": float((spread - price_spread).mean()),
             "median_delta_to_taker_bps": float(np.median(spread)), "p90_delta_to_taker_bps": float(np.quantile(spread, 0.9)),
             "share_cheaper_than_taker": float(np.mean(spread < -EPSILON)),
             "maker_markout_notional_coverage": total_marked / sum(row["maker_notional"] for row in selected) if marked else None,
