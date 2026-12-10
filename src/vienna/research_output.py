@@ -39,7 +39,12 @@ class ResearchOutput:
                 f"reference_price_{leg}": ledger.price[:, leg],
                 f"traded_notional_{leg}": ledger.traded_notional[:, leg],
             }
-        columns |= {name: getattr(ledger, name) for name in ("price_pnl", "funding_pnl", "commission", "spread", "slippage")}
+            if ledger.deferred is not None:
+                columns[f"fill_ms_{leg}"] = ledger.deferred.time_ms[:, leg]
+                columns[f"fill_reference_{leg}"] = ledger.deferred.reference_price[:, leg]
+        columns |= {name: getattr(ledger, name) for name in (
+            "price_pnl", "funding_pnl", "commission", "spread", "slippage", "timing_cost",
+        )}
         self.rows(path, columns)
         return ledger_metrics(ledger)
 

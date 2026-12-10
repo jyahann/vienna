@@ -18,6 +18,12 @@ class ExecutionCost:
 
 
 @dataclass(frozen=True)
+class DeferredFills:
+    time_ms: np.ndarray
+    reference_price: np.ndarray
+
+
+@dataclass(frozen=True)
 class Ledger:
     time_ms: np.ndarray
     price: np.ndarray
@@ -28,7 +34,9 @@ class Ledger:
     commission: np.ndarray
     spread: np.ndarray
     slippage: np.ndarray
+    timing_cost: np.ndarray
     equity: np.ndarray
+    deferred: DeferredFills | None
 
 
 def simulate_ledger(
@@ -37,6 +45,8 @@ def simulate_ledger(
     target_weights: np.ndarray,
     costs: tuple[ExecutionCost, ...],
     funding: Funding | None = None,
+    *,
+    deferred: DeferredFills | None = None,
 ) -> Ledger:
     """Use signed fractions of equity at each decision and close at the final price.
 
@@ -52,6 +62,13 @@ def simulate_ledger(
         raise ValueError("provide a cost per leg and weights for every price before the terminal fill")
     if not (np.all(np.diff(time_ms) > 0) and np.all(np.isfinite(prices) & (prices > 0))):
         raise ValueError("prices must be finite and positive with increasing fill times")
+    if deferred is not None:
+        if (deferred.time_ms.shape != prices.shape or deferred.reference_price.shape != prices.shape
+                or np.any(deferred.time_ms < time_ms[:, None])
+                or np.any(deferred.time_ms[:-1] >= time_ms[1:, None])
+                or not np.all(np.isfinite(deferred.reference_price) & (deferred.reference_price > 0))
+                or (funding is not None and not np.array_equal(deferred.time_ms[:, 0], time_ms))):
+            raise ValueError("deferred fills must complete before the next decision, with funding on the immediate leg")
     if not np.isfinite(target_weights).all() or np.any(np.abs(target_weights).sum(axis=1) > 1 + 1e-12):
         raise ValueError("gross target weight must be at most 1× equity")
     fee, half_spread, slippage_rate = (
@@ -84,6 +101,7 @@ def simulate_ledger(
     commission = np.zeros(len(prices))
     spread = np.zeros(len(prices))
     slippage = np.zeros(len(prices))
+    timing = np.zeros(len(prices))
     equity = np.zeros(len(prices))
     held = np.zeros(prices.shape[1])
     cash = 1.0
@@ -111,9 +129,20 @@ def simulate_ledger(
 
         held = desired
         cash = after_cost
+        if deferred is not None:
+            # Quantity is fixed using the contemporaneous reference and the
+            # assumed costs. Only cash flows depend on the later actual fill.
+            actual_price = deferred.reference_price[i]
+            timing[i] = trade @ (actual_price - price)
+            reference_notional = abs(trade) * actual_price
+            fill_notional = reference_notional * (1 + np.sign(trade) * adverse_fill)
+            commission[i] = fill_notional @ fee
+            spread[i] = reference_notional @ half_spread
+            slippage[i] = reference_notional @ slippage_rate
+            cash = cash_before_fill - commission[i] - spread[i] - slippage[i] - timing[i]
         quantity[i] = held
         turnover[i] = fill_notional
         equity[i] = cash
         previous_price = price
 
-    return Ledger(time_ms, prices, quantity, turnover, price_pnl, funding_pnl, commission, spread, slippage, equity)
+    return Ledger(time_ms, prices, quantity, turnover, price_pnl, funding_pnl, commission, spread, slippage, timing, equity, deferred)

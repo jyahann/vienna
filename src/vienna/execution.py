@@ -60,6 +60,7 @@ def accounting(ledger: Ledger) -> dict[str, float | None]:
         "commission": float(ledger.commission.sum()),
         "spread": float(ledger.spread.sum()),
         "slippage": float(ledger.slippage.sum()),
+        "timing_cost": float(ledger.timing_cost.sum()),
         "traded_notional_per_initial_equity": volume,
         "net_return": float(ledger.equity[-1] - 1),
         "break_even_total_cost_bps_on_realized_volume": (price_pnl + funding_pnl) / volume * 10_000 if volume else None,

@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 import numpy as np
 
 from .basis_experiment import run_basis
+from .carry_experiment import CARRY_EXIT_BASIS_SHOCK_BPS, run_carry
 from .execution import SCENARIOS
 from .inventory import DEFAULT_SYMBOLS
 from .market import inclusive_months
@@ -69,6 +70,8 @@ def run(args: argparse.Namespace, start: str, end: str, working: Path) -> None:
         "python": platform.python_version(),
         "numpy": np.__version__,
         "scenarios": [asdict(scenario) for scenario in SCENARIOS],
+        "carry_stress": {"extra_spot_delay_minutes": 1, "all_realized_funding_negative": True,
+                         "terminal_perp_price_increase_bps": CARRY_EXIT_BASIS_SHOCK_BPS},
         "inventory_sha256": hashlib.sha256(args.inventory.read_bytes()).hexdigest(),
         "symbols": {},
     }
@@ -80,6 +83,9 @@ def run(args: argparse.Namespace, start: str, end: str, working: Path) -> None:
         }
         series["perp_minute"] = load_series(
             symbol, "perp_minute", start, end, args.cache, hashes, minute_offsets=(1,),
+        )
+        series["spot_minute"] = load_series(
+            symbol, "spot_minute", start, end, args.cache, hashes, minute_offsets=(1, 2),
         )
         funding = load_funding(symbol, protocol.train_start, end, args.cache, series["mark_hour"], hashes)
         asset = {
@@ -99,6 +105,7 @@ def run(args: argparse.Namespace, start: str, end: str, working: Path) -> None:
             "returns": run_returns(symbol, series, funding, start, protocol, output),
             "volatility": run_volatility(symbol, series, funding, start, protocol, output),
             "basis": run_basis(symbol, series, funding, start, protocol, output),
+            "carry": run_carry(symbol, series, funding, start, protocol, output),
         }
         results["symbols"][symbol] = asset
         print(f"Finished {symbol}", flush=True)

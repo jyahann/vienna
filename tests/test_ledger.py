@@ -3,7 +3,7 @@ import unittest
 import numpy as np
 
 from vienna.execution import SCENARIOS, execute_perp
-from vienna.ledger import ExecutionCost, simulate_ledger
+from vienna.ledger import DeferredFills, ExecutionCost, simulate_ledger
 from vienna.market import Candles
 from vienna.research_data import MINUTE_MS, Funding
 
@@ -58,3 +58,15 @@ class LedgerTests(unittest.TestCase):
         self.assertEqual(boundary.funding_pnl.sum(), 0)
         self.assertLess(delayed.funding_pnl[1], 0)
         self.assertGreater(delayed.price_pnl[1], 0)
+
+    def test_later_spot_price_changes_cash_without_changing_order_size(self):
+        time = np.array([0, 10])
+        quotes = np.array([[100, 100], [105, 105]])
+        costs = (ExecutionCost(0), ExecutionCost(0))
+        weights = np.array([[-0.4, 0.4]])
+        delay = DeferredFills(np.array([[0, 1], [10, 11]]), np.array([[100, 102], [105, 101]]))
+        direct = simulate_ledger(time, quotes, weights, costs)
+        later = simulate_ledger(time, quotes, weights, costs, deferred=delay)
+        np.testing.assert_array_equal(direct.quantity, later.quantity)
+        np.testing.assert_allclose(later.timing_cost, [0.008, 0.016])
+        self.assertAlmostEqual(later.equity[-1], 0.976)
