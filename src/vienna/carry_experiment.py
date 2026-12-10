@@ -14,18 +14,15 @@ from .research_data import MINUTE_MS, month_start
 CARRY_EXIT_BASIS_SHOCK_BPS = 50
 
 
-def run_carry(symbol, series, funding, start, protocol, output) -> dict:
-    perp = series["perp_hour"]
-    first = int(np.searchsorted(perp.open_time_ms, month_start(start)))
-    schedule = perp.open_time_ms[np.r_[np.arange(first, len(perp.open_time_ms) - 1, 24), len(perp.open_time_ms) - 1]]
+def carry_signals(schedule, funding):
     rate, _ = funding.features(schedule[:-1])
     if not np.isfinite(rate).all():
         raise ValueError("carry requires an observed settlement before each signal")
-    rules = {"positive_funding": rate > 0, "always_hedged": np.ones_like(rate), "flat": np.zeros_like(rate)}
-    output.rows(Path(symbol) / "carry" / "signals.csv.gz", {
-        "decision_ms": schedule[:-1], "last_funding_rate": rate, "positive_funding": rules["positive_funding"],
-    })
-    results = {}
+    return rate, {"positive_funding": rate > 0, "always_hedged": np.ones_like(rate), "flat": np.zeros_like(rate)}
+
+
+def carry_executions(series, funding, schedule, rules, gross):
+    """Run the common carry scenarios on a caller-supplied decision clock."""
     scenarios = [(scenario.name, scenario) for scenario in SCENARIOS] + [
         ("spot_leg_delay", SCENARIOS[1]), ("combined_stress", SCENARIOS[2]),
     ]
@@ -48,7 +45,6 @@ def run_carry(symbol, series, funding, start, protocol, output) -> dict:
 
         # Weight each leg by its current price to target the same base quantity.
         # Gross exposure below 1× reserves capital for both fully backed legs.
-        gross = protocol.carry_gross_weight
         matched = gross * reference[:-1] / reference[:-1].sum(axis=1, keepdims=True) * [-1, 1]
         weights = {rule: matched * active[:, None] for rule, active in rules.items()}
         ledgers = {
@@ -57,6 +53,19 @@ def run_carry(symbol, series, funding, start, protocol, output) -> dict:
                 deferred=deferred,
             ) for rule, weight in weights.items()
         }
+        yield name, weights, ledgers
+
+
+def run_carry(symbol, series, funding, start, protocol, output) -> dict:
+    perp = series["perp_hour"]
+    first = int(np.searchsorted(perp.open_time_ms, month_start(start)))
+    schedule = perp.open_time_ms[np.r_[np.arange(first, len(perp.open_time_ms) - 1, 24), len(perp.open_time_ms) - 1]]
+    rate, rules = carry_signals(schedule, funding)
+    output.rows(Path(symbol) / "carry" / "signals.csv.gz", {
+        "decision_ms": schedule[:-1], "last_funding_rate": rate, "positive_funding": rules["positive_funding"],
+    })
+    results = {}
+    for name, weights, ledgers in carry_executions(series, funding, schedule, rules, protocol.carry_gross_weight):
         results[name] = {
             rule: output.ledger(Path(symbol) / "carry" / name / f"{rule}.csv.gz", ledger, schedule, weights[rule])
             for rule, ledger in ledgers.items()
