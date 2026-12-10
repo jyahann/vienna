@@ -19,6 +19,7 @@ class Fill:
     arrival: int
     exchange: int
     amount: float
+    trade_id: int
 
 
 def as_of(books: list[Book], stamps: list[int], clock: int) -> Book | None:
@@ -83,7 +84,7 @@ def passive_fills(
         ahead -= consumed
         fill = min(size, event.amount - consumed)
         if fill > EPSILON:
-            fills.append(Fill(event.arrival, event.exchange, fill))
+            fills.append(Fill(event.arrival, event.exchange, fill, event.identifier))
             size -= fill
             if size <= EPSILON:
                 break
@@ -145,6 +146,7 @@ def replay(books: list[Book], trades: list[Trade], decision: int, side: str, qua
                                 "maker_notional": maker_notional, "taker_notional": fallback,
                                 "markout_qty": marked, "markout_bps": markout}
                       | _cost(side, quantity, mid, maker_notional, fallback))
-        audit.extend(common | {"mode": mode, "fill_arrival_us": fill.arrival, "fill_exchange_us": fill.exchange,
+        audit.extend(common | {"mode": mode, "trade_id": fill.trade_id,
+                               "fill_arrival_us": fill.arrival, "fill_exchange_us": fill.exchange,
                                "fill_qty": fill.amount} for fill in fills)
     return orders, audit

@@ -47,6 +47,7 @@ class Trade:
     side: str
     price: float
     amount: float
+    identifier: int
 
 
 def _digest(path: Path) -> str:
@@ -151,7 +152,7 @@ def read_windows(cache: Path, symbol: str, day: str, kind: str) -> tuple[dict, d
                 previous_id = identifier
                 if not (side in {"buy", "sell"} and math.isfinite(price * size) and price > 0 and size > 0):
                     raise ValueError(f"invalid aggressor, price or quantity in {path}")
-                record = Trade(arrived, exchange, side, price, size)
+                record = Trade(arrived, exchange, side, price, size, identifier)
             windows.setdefault(grid, []).append(record)
             kept += 1
     if first is None:
