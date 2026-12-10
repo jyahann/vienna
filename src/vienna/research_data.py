@@ -36,6 +36,7 @@ class Funding:
     archives: tuple[Archive, ...]
     api_snapshot: Archive | None = None
     api_error: str | None = None
+    proxy_age_ms: np.ndarray | None = None
 
     def features(self, decision_ms: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         previous = np.searchsorted(self.time_ms, decision_ms, side="left") - 1
@@ -56,6 +57,10 @@ class Funding:
             "observed_settlement_marks": int(self.mark_observed.sum()),
             "proxy_marks": int((~self.mark_observed).sum()),
             "proxy": "latest mark candle open at or before settlement",
+            "proxy_older_than_one_hour": (
+                int(np.sum((~self.mark_observed) & (self.proxy_age_ms >= HOUR_MS)))
+                if self.proxy_age_ms is not None else None
+            ),
             "first_ms": int(self.time_ms[0]),
             "last_ms": int(self.time_ms[-1]),
             "irregular_intervals_ms": self.time_ms[1:][irregular].tolist(),
@@ -93,7 +98,9 @@ def load_series(
     def load(month: str):
         try:
             content, name, archive = _load_archive(symbol, series, month, cache, hashes)
-            time_ms, opens, closes = _read_month(content, name, month, interval_ms, verify_close=True)
+            time_ms, opens, closes = _read_month(
+                content, name, month, interval_ms, verify_close=True, allow_missing=interval_ms == HOUR_MS,
+            )
         except (OSError, ValueError, KeyError, BadZipFile) as error:
             raise ValueError(f"{symbol} {series} {month}: {error}") from error
         if minute_offsets:
@@ -179,10 +186,15 @@ def load_funding(
     time_ms = time.astype(np.int64)
     if np.any(np.diff(time_ms) <= 0):
         raise ValueError(f"{symbol}: funding events overlap across months")
-    mark_rows = np.searchsorted(mark.open_time_ms, time_ms, side="right") - 1
-    if np.any(mark_rows < 0) or np.any(time_ms - mark.open_time_ms[mark_rows] >= HOUR_MS):
-        raise ValueError(f"{symbol}: funding events outside mark price coverage")
-    prices = mark.open_price[mark_rows].copy()
+    available = np.isfinite(mark.open_price)
+    mark_time = mark.open_time_ms[available]
+    mark_price = mark.open_price[available]
+    mark_rows = np.searchsorted(mark_time, time_ms, side="right") - 1
+    prices = np.full(len(time_ms), np.nan)
+    age = np.full(len(time_ms), np.inf)
+    known = mark_rows >= 0
+    prices[known] = mark_price[mark_rows[known]]
+    age[known] = time_ms[known] - mark_time[mark_rows[known]]
     observed = np.zeros(len(time_ms), dtype=bool)
     snapshot = None
     api_error = None
@@ -197,7 +209,7 @@ def load_funding(
             if np.isfinite(quote[1]) and quote[1] > 0:
                 prices[i] = quote[1]
                 observed[i] = True
-    return Funding(time_ms, rates, intervals.astype(int), prices, observed, archives, snapshot, api_error)
+    return Funding(time_ms, rates, intervals.astype(int), prices, observed, archives, snapshot, api_error, age)
 
 
 def closing_basis(perp: Candles, index: Candles) -> np.ndarray:

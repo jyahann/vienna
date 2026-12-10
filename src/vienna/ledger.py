@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .market import HOUR_MS
 from .research_data import Funding
 
 
@@ -65,8 +66,14 @@ def simulate_ledger(
 
     funding_unit = np.zeros(len(time_ms))
     if funding is not None:
-        settled = np.searchsorted(funding.time_ms, time_ms, side="right")
-        cumulative = np.r_[0.0, np.cumsum(funding.mark * funding.rate)]
+        in_window = (funding.time_ms > time_ms[0]) & (funding.time_ms <= time_ms[-1])
+        stale = funding.proxy_age_ms is not None and np.any(
+            in_window & ~funding.mark_observed & (funding.proxy_age_ms >= HOUR_MS),
+        )
+        if stale or not np.isfinite(funding.mark[in_window]).all():
+            raise ValueError("settlement mark missing or more than an hour old during simulation")
+        settled = np.searchsorted(funding.time_ms[in_window], time_ms, side="right")
+        cumulative = np.r_[0.0, np.cumsum(funding.mark[in_window] * funding.rate[in_window])]
         funding_unit[1:] = np.diff(cumulative[settled])
 
     weights = np.vstack([target_weights, np.zeros(prices.shape[1])])

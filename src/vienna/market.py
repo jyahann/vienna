@@ -136,7 +136,8 @@ def _write_atomic(path: Path, content: bytes) -> None:
 
 
 def _read_month(
-    content: bytes, name: str, month: str, interval_ms: int = HOUR_MS, *, verify_close: bool = False
+    content: bytes, name: str, month: str, interval_ms: int = HOUR_MS, *,
+    verify_close: bool = False, allow_missing: bool = False,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     start = datetime.strptime(month, "%Y-%m").replace(tzinfo=timezone.utc)
     end = (start + timedelta(days=32)).replace(day=1)
@@ -151,18 +152,28 @@ def _read_month(
             rows = list(reader)
             if first and first[0] != "open_time":
                 rows.insert(0, first)
-    if len(rows) != len(expected) or any(len(row) != 12 for row in rows):
+    if not rows or any(len(row) != 12 for row in rows):
+        raise ValueError("expected nonempty 12-column candles")
+    if not allow_missing and len(rows) != len(expected):
         raise ValueError("expected a complete month of 12-column candles")
     timestamps = np.array([int(row[0]) for row in rows], dtype=np.int64)
-    scale = 1000 if np.array_equal(timestamps, expected * 1000) else 1
-    if not np.array_equal(timestamps, expected * scale):
+    scale = 1000 if timestamps[0] >= expected[0] * 1000 else 1
+    offsets = timestamps - expected[0] * scale
+    step = interval_ms * scale
+    if (np.any(offsets < 0) or np.any(offsets >= len(expected) * step)
+            or np.any(offsets % step) or np.any(np.diff(timestamps) <= 0)):
         raise ValueError("candle timestamps are missing, duplicated, out of order, or in mixed units")
+    complete = np.ones(len(timestamps), dtype=bool)
     if verify_close:
         close_times = np.array([int(row[6]) for row in rows], dtype=np.int64)
-        if not np.array_equal(close_times, (expected + interval_ms) * scale - 1):
+        complete = close_times == timestamps + step - 1
+        if np.any(~complete) and (not allow_missing or np.any(close_times < timestamps)
+                                  or np.any(close_times >= timestamps + 2 * step)):
             raise ValueError("candle closing timestamps are inconsistent")
 
     prices = np.array([(float(row[1]), float(row[4])) for row in rows])
     if not np.all(np.isfinite(prices) & (prices > 0)):
         raise ValueError("open and close prices must be finite and positive")
-    return expected, prices[:, 0], prices[:, 1]
+    aligned = np.full((len(expected), 2), np.nan)
+    aligned[offsets[complete] // step] = prices[complete]
+    return expected, aligned[:, 0], aligned[:, 1]

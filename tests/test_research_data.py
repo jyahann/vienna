@@ -39,3 +39,16 @@ class ResearchDataTests(unittest.TestCase):
         np.testing.assert_array_equal(actual, stamps)
         with self.assertRaisesRegex(ValueError, "closing timestamps"):
             _read_month(archived(1), name, month, verify_close=True)
+
+    def test_research_grid_preserves_holes_and_excludes_unclosed_prices(self):
+        stamp = int(datetime(2025, 2, 1, tzinfo=timezone.utc).timestamp() * 1000)
+        name = "TEST-1h-2025-02"
+        content = BytesIO()
+        with ZipFile(content, "w") as bundle:
+            bundle.writestr(f"{name}.csv", (
+                f"{stamp},100,102,98,101,0,{stamp + HOUR_MS - 1},0,0,0,0,0\n"
+                f"{stamp + HOUR_MS * 2},100,102,98,103,0,{stamp + HOUR_MS * 2 + 10},0,0,0,0,0\n"
+            ))
+        time, _, close = _read_month(content.getvalue(), name, "2025-02", verify_close=True, allow_missing=True)
+        self.assertEqual(len(time), 28 * 24)
+        np.testing.assert_array_equal(close[:4], [101, np.nan, np.nan, np.nan])
