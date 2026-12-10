@@ -1,9 +1,39 @@
 # Vienna
 
-Vienna is a Python research project for hourly perpetual futures. The first
-experiment asks whether a ridge model trained on past candle returns improves
-the next-hour forecast over zero and last-hour baselines. A separate simulation
-measures how the model’s signals fare after two-sided execution costs.
+**A personal ML research project for perpetual futures.**
+
+Can a simple model forecast the next hourly return better than predicting
+zero? Do its signals survive the cost of opening and closing a position?
+Vienna follows a single experiment from historical exchange data to an
+auditable report.
+
+![Vienna’s BTCUSDT experiment report showing 4,440 evaluated hours, 146 Ridge trades and an equity chart](docs/vienna-report.png)
+
+## What Vienna does
+
+- Downloads hourly USD-M futures candles from Binance, verifies archive
+  checksums and rejects gaps or duplicate timestamps.
+- Runs a walk-forward evaluation of a lagged ridge model and compares its
+  forecast error with zero and persistence baselines.
+- Simulates hourly positions with entry and exit costs and exports a
+  standalone HTML report, metrics and every hourly prediction.
+
+## First experiment
+
+On 4,440 evaluated BTCUSDT hours from June 30 through December 31, 2025,
+Ridge’s error was slightly higher than the zero baseline. Its 146 simulated
+trades returned **−7.84%** after 6 bps of costs per side. The full run used
+8,760 hourly candles, with the earlier hours used for initial training.
+
+| Model or baseline | MAE (bps) | RMSE (bps) | Trades | Net return |
+| --- | ---: | ---: | ---: | ---: |
+| Ridge | 27.64 | 41.79 | 146 | −7.84% |
+| Persistence | 39.87 | 58.90 | 2,859 | −96.86% |
+| Zero / flat | 27.45 | 41.62 | 0 | 0.00% |
+| Always long (hourly round trips) | — | — | 4,440 | −99.61% |
+
+Ridge’s direction accuracy across all evaluated forecasts was 51.67%. Its
+maximum drawdown in the simulation was 10.95%.
 
 ## Run the default experiment
 
@@ -30,22 +60,6 @@ Each experiment writes three files.
 | `metrics.json` | Configuration, data provenance, forecasts and simulation metrics |
 | `predictions.csv` | Hourly returns, predictions, positions, costs reflected in net returns, and equity |
 
-## First experiment
-
-The default run used 8,760 BTCUSDT candles and evaluated 4,440 hours from
-June 30 through December 31, 2025 (UTC). The simulation used 6 bps per side.
-
-| Model or baseline | MAE (bps) | RMSE (bps) | Trades | Net return |
-| --- | ---: | ---: | ---: | ---: |
-| Ridge | 27.64 | 41.79 | 146 | −7.84% |
-| Persistence | 39.87 | 58.90 | 2,859 | −96.86% |
-| Zero / flat | 27.45 | 41.62 | 0 | 0.00% |
-| Always long (hourly round trips) | — | — | 4,440 | −99.61% |
-
-Zero had the lowest forecast error. Ridge’s direction accuracy was 51.67%
-across all evaluated forecasts. Its maximum drawdown in the simulation was
-10.95%.
-
 ## Method
 
 - **Target.** The current hour’s close divided by its open minus one. The model
@@ -66,9 +80,8 @@ across all evaluated forecasts. Its maximum drawdown in the simulation was
   Funding, liquidation mechanics and variable market impact are outside the
   simulation.
 
-The default run is an exploratory historical comparison. It evaluates one
-market over one period with one fixed parameter set. The data and chart are
-generated locally and are excluded from Git.
+The default experiment covers one market and one fixed parameter set. Raw
+archives and generated run files stay in the local cache and output directories.
 
 ## Verify
 
@@ -76,6 +89,9 @@ generated locally and are excluded from Git.
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
+## Credits
+
 Vienna adapts the walk-forward evaluation and lagged ridge regression from
-[Saurav Singla’s Time_Series](https://github.com/sauravsingla/Time_Series/tree/b24119bec4715c84c4328dc8ea1a73907048803e).
-The original commit history and [MIT license](LICENSE) are preserved.
+Saurav Singla’s Time_Series. Vienna adds the futures data loader, cost-aware
+position simulation, CLI and report. The repository preserves the upstream
+history and license. [Time_Series source](https://github.com/sauravsingla/Time_Series/tree/b24119bec4715c84c4328dc8ea1a73907048803e) · [MIT license](LICENSE)

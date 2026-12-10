@@ -148,8 +148,12 @@
   const dataMin = Math.min(1, ...allValues);
   const dataMax = Math.max(1, ...allValues);
   const padding = Math.max((dataMax - dataMin) * 0.08, 0.002);
-  const minimum = dataMin - padding;
+  const minimum = Math.max(0, dataMin - padding);
   const maximum = dataMax + padding;
+  const tickTarget = (maximum - minimum) / 4;
+  const magnitude = 10 ** Math.floor(Math.log10(tickTarget));
+  const tickSize = [1, 2, 2.5, 5, 10].map(unit => unit * magnitude)
+    .find(candidate => candidate >= tickTarget);
   const timeRange = Math.max(timestamps.at(-1) - timestamps[0], 1);
 
   function drawChart() {
@@ -170,8 +174,10 @@
     context.textAlign = "right";
     context.textBaseline = "middle";
     context.fillStyle = "#4f625d";
-    for (let step = 0; step <= 4; step++) {
-      const value = minimum + (maximum - minimum) * step / 4;
+    const firstTick = Math.ceil((minimum - 1) / tickSize);
+    const lastTick = Math.floor((maximum - 1) / tickSize);
+    for (let tick = firstTick; tick <= lastTick; tick++) {
+      const value = 1 + tick * tickSize;
       const line = y(value);
       context.strokeStyle = "#e0e5db";
       context.beginPath();
