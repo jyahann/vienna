@@ -179,6 +179,19 @@ The [isolated-margin study](docs/margin-stress.md) compares minute mark-price
 extremes with minute closes and trade-price extremes. It exports liquidation
 checks, funding cash flows, and collateral balances under `runs/margin/`.
 
+## Check the preregistered prospective study
+
+```sh
+.venv/bin/vienna prospective status
+.venv/bin/vienna prospective rehearsal
+```
+
+The [preregistered study](docs/prospective.md) fixes the January–March 2027
+UTC window and two comparisons for BTC, ETH and SOL. `vienna prospective run`
+opens after the window closes and the March archives are expected, no earlier
+than April 5. The rehearsal uses November 2026 data and records no confirmatory
+decision.
+
 ## Verify
 
 ```sh
