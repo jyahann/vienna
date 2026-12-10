@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import hashlib
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
@@ -124,13 +125,20 @@ def _digest(checksum: str) -> str:
     return match[1].lower()
 
 
-def _write_atomic(path: Path, content: bytes) -> None:
+def _write_atomic(path: Path, content: bytes, *, replace: bool = True) -> bool:
     with NamedTemporaryFile(dir=path.parent, delete=False) as temporary:
         temporary_path = Path(temporary.name)
         try:
             temporary.write(content)
             temporary.close()
-            temporary_path.replace(path)
+            if replace:
+                temporary_path.replace(path)
+            else:
+                try:
+                    os.link(temporary_path, path)
+                except FileExistsError:
+                    return False
+            return True
         finally:
             temporary_path.unlink(missing_ok=True)
 

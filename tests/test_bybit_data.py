@@ -1,14 +1,39 @@
 import unittest
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
+from threading import Barrier, Lock
 from unittest.mock import patch
 
 import numpy as np
 
-from vienna.bybit_data import _funding_rows, _kline_page
+from vienna.bybit_data import _funding_rows, _kline_page, _request
 from vienna.market import Archive
 
 
 class BybitDataTests(unittest.TestCase):
+    @patch("vienna.bybit_data._download")
+    def test_concurrent_responses_resolve_to_the_same_cached_snapshot(self, download):
+        barrier = Barrier(2)
+        lock = Lock()
+        timestamps = iter((1000, 1001))
+
+        def fetch(_url):
+            with lock:
+                time = next(timestamps)
+            barrier.wait(timeout=5)
+            return json.dumps({"retCode": 0, "time": time, "result": {"list": []}}).encode()
+
+        download.side_effect = fetch
+        with TemporaryDirectory() as directory, ThreadPoolExecutor(2) as pool:
+            cache = Path(directory)
+            a, b = list(pool.map(lambda _: _request("kline", cache, category="linear"), range(2)))
+            self.assertEqual(a, b)
+            response = next(cache.rglob("*.json"))
+            self.assertEqual(a[2].sha256, hashlib.sha256(response.read_bytes()).hexdigest())
+
     @patch("vienna.bybit_data._request")
     def test_funding_pages_move_back_by_one_millisecond_and_sort_once(self, request):
         def event(t):

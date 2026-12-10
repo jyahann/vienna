@@ -51,7 +51,12 @@ def _request(endpoint: str, cache: Path, **parameters) -> tuple[dict, int, Archi
         raise ValueError(f"Bybit {endpoint} ({query}): {body.get('retCode')} {body.get('retMsg')}")
     if not cached:
         path.parent.mkdir(parents=True, exist_ok=True)
-        _write_atomic(path, content)
+        if not _write_atomic(path, content, replace=False):
+            # Another process published this request first. Preserve its exact
+            # response bytes, including the server timestamp used in the hash.
+            content = path.read_bytes()
+            body = json.loads(content)
+            result = body["result"]
     return result, int(body["time"]), Archive(url, hashlib.sha256(content).hexdigest())
 
 
