@@ -83,6 +83,12 @@ Each experiment writes three files.
 The default experiment covers one market and one fixed parameter set. Raw
 archives and generated run files stay in the local cache and output directories.
 
+## Research roadmap
+
+The [literature review](docs/futures-research.md) and
+[implementation roadmap](docs/research-roadmap.md) cover perpetual futures
+data, execution, and the first experiments to run. Both are written in Russian.
+
 ## Verify
 
 ```sh
