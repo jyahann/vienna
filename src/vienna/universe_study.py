@@ -6,7 +6,9 @@ import argparse
 import csv
 import hashlib
 import json
+from collections import defaultdict
 from dataclasses import asdict, replace
+from math import fsum
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from xml.etree import ElementTree
@@ -69,6 +71,30 @@ def _summary(weeks: list[dict]) -> dict:
     }
 
 
+def _attribution(weeks: list[dict], contributions: dict) -> list[dict]:
+    portfolios = defaultdict(dict)
+    for week in weeks:
+        portfolios[week["strategy"], week["cost_bps"]][week["entry_utc"]] = week["net_return"]
+    rows = []
+    for (strategy, bps, symbol), legs in sorted(contributions.items()):
+        portfolio = portfolios[strategy, bps]
+        priced = [value for value in legs.values() if value is not None]
+        equity = None
+        if all(value is not None for value in portfolio.values()):
+            equity = 1.0
+            for date, total in portfolio.items():
+                equity *= 1 + total - legs.get(date, 0.0)
+                if equity <= 0:
+                    break
+        rows.append({
+            "strategy": strategy, "cost_bps": bps, "symbol": symbol,
+            "target_legs": len(legs), "priced_legs": len(priced),
+            "sum_of_weekly_net_contributions": fsum(priced) if len(priced) == len(legs) else None,
+            "compounded_portfolio_return_excluding_contribution": equity - 1 if equity is not None else None,
+        })
+    return rows
+
+
 def run_study(panel_path: Path, cache: Path, output: Path) -> None:
     content = panel_path.read_bytes()
     panel = json.loads(content)
@@ -79,6 +105,7 @@ def run_study(panel_path: Path, cache: Path, output: Path) -> None:
     lifecycles = {row["symbol"]: Notice(**row) for row in panel["notices"]}
     markets = {symbol: history(panel, symbol) for symbol in panel["data"]}
     universes, weeks, legs, payments = [], [], [], []
+    contributions = defaultdict(dict)
     price_clock = {}
     strategies = ("flat", "momentum", "low_basis", "low_funding", "combined")
     min_counts = {}
@@ -102,6 +129,10 @@ def run_study(panel_path: Path, cache: Path, output: Path) -> None:
                             {key: value for key, value in priced.items() if key != "payments"})
             for bps in protocol.costs_bps:
                 values = [components(observed[symbol], weight, bps) for symbol, weight in weights.items()]
+                for symbol, value in zip(weights, values, strict=True):
+                    contributions[strategy, bps, symbol][times["entry_utc"]] = (
+                        None if value is None else value["price"] + value["funding"] - value["cost"]
+                    )
                 incomplete = sum(value is None for value in values)
                 sums = {key: None if incomplete else sum(value[key] for value in values)
                         for key in ("price", "funding", "cost", "turnover")}
@@ -137,6 +168,12 @@ def run_study(panel_path: Path, cache: Path, output: Path) -> None:
     _csv(output / "positions.csv", legs)
     _csv(output / "funding.csv", payments)
     _csv(output / "delistings.csv", audit)
+    _csv(output / "attribution.csv", _attribution(weeks, contributions))
+    comparisons = statistics.statistics()
+    for result in comparisons.get("cross_section", {}).values():
+        for summary in (result["pooled"], *result["members"].values()):
+            summary["paired_weeks"] = summary.pop("paired_days")
+            summary["mean_weekly_advantage"] = summary.pop("mean_daily_advantage")
     results = {
         "source": source_revision(), "panel_sha256": hashlib.sha256(content).hexdigest(), "panel_source": panel["source"],
         "protocol": asdict(protocol), "bootstrap": {"block_weeks": stats.bootstrap_days, "seed": stats.seed, "draws": stats.bootstrap_draws},
@@ -148,7 +185,7 @@ def run_study(panel_path: Path, cache: Path, output: Path) -> None:
         "payment_mark_counts": {key: sum(row["source"] == key for row in payments)
                                 for key in ("observed settlement mark", "hourly mark proxy")},
         "payment_marks": marks.provenance, "notices": audit,
-        "strategies": summaries, "comparisons": statistics.statistics(),
+        "strategies": summaries, "comparisons": comparisons,
     }
     (output / "metrics.json").write_text(json.dumps(results, indent=2, allow_nan=False) + "\n", encoding="utf-8")
 

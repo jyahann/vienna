@@ -4,9 +4,22 @@ from vienna.protocol import DAY_MS
 from vienna.universe_data import Notice, epoch
 from vienna.universe_execution import components, order_path
 from vienna.universe_signals import CrossSectionProtocol, Observations, candidate
+from vienna.universe_study import _attribution
 
 
 class UniverseSignalTests(unittest.TestCase):
+    def test_symbol_attribution_preserves_missing_week_status(self):
+        keys = {"strategy": "combined", "cost_bps": 6}
+        weeks = [keys | {"entry_utc": "first", "net_return": 0.2},
+                 keys | {"entry_utc": "second", "net_return": -0.1}]
+        contributions = {("combined", 6, "TESTUSDT"): {"first": 0.05, "second": -0.03}}
+        row, = _attribution(weeks, contributions)
+        self.assertAlmostEqual(row["sum_of_weekly_net_contributions"], 0.02)
+        self.assertAlmostEqual(row["compounded_portfolio_return_excluding_contribution"], 1.15 * 0.93 - 1)
+        weeks[1]["net_return"] = None
+        row, = _attribution(weeks, contributions)
+        self.assertIsNone(row["compounded_portfolio_return_excluding_contribution"])
+
     def test_delisting_after_entry_closes_only_on_a_later_tradable_boundary(self):
         entry, exit_at = epoch("2026-10-19"), epoch("2026-10-26")
         seen = epoch("2026-10-21 09:30")
