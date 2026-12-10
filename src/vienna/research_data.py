@@ -167,10 +167,10 @@ def _settlement_marks(symbol: str, start: int, stop: int, cache: Path) -> tuple[
     return quoted, Archive(f"{FUNDING_API}?{query}", hashlib.sha256(content).hexdigest())
 
 
-def load_funding(
-    symbol: str, start: str, end: str, cache: Path, mark: Candles,
+def load_funding_schedule(
+    symbol: str, start: str, end: str, cache: Path,
     hashes: dict[str, str | None] | None = None,
-) -> Funding:
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, tuple[Archive, ...]]:
     validate_symbol(symbol)
 
     def load(month: str):
@@ -186,6 +186,14 @@ def load_funding(
     time_ms = time.astype(np.int64)
     if np.any(np.diff(time_ms) <= 0):
         raise ValueError(f"{symbol}: funding events overlap across months")
+    return time_ms, rates, intervals.astype(int), archives
+
+
+def load_funding(
+    symbol: str, start: str, end: str, cache: Path, mark: Candles,
+    hashes: dict[str, str | None] | None = None,
+) -> Funding:
+    time_ms, rates, intervals, archives = load_funding_schedule(symbol, start, end, cache, hashes)
     available = np.isfinite(mark.open_price)
     mark_time = mark.open_time_ms[available]
     mark_price = mark.open_price[available]
@@ -209,7 +217,7 @@ def load_funding(
             if np.isfinite(quote[1]) and quote[1] > 0:
                 prices[i] = quote[1]
                 observed[i] = True
-    return Funding(time_ms, rates, intervals.astype(int), prices, observed, archives, snapshot, api_error, age)
+    return Funding(time_ms, rates, intervals, prices, observed, archives, snapshot, api_error, age)
 
 
 def closing_basis(perp: Candles, index: Candles) -> np.ndarray:
