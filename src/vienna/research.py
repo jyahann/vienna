@@ -19,6 +19,7 @@ from .protocol import WINDOWS, Protocol, source_revision
 from .research_data import inventory_hashes, load_funding, load_series, month_start
 from .research_output import ResearchOutput
 from .returns_experiment import run_returns
+from .volatility_experiment import run_volatility
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -74,7 +75,7 @@ def run(args: argparse.Namespace, start: str, end: str, working: Path) -> None:
         print(f"Loading {symbol} inputs", flush=True)
         series = {
             name: load_series(symbol, name, protocol.train_start, end, args.cache, hashes)
-            for name in ("perp_hour", "mark_hour")
+            for name in ("perp_hour", "mark_hour", "index_hour", "spot_hour")
         }
         series["perp_minute"] = load_series(
             symbol, "perp_minute", start, end, args.cache, hashes, minute_offsets=(1,),
@@ -95,6 +96,7 @@ def run(args: argparse.Namespace, start: str, end: str, working: Path) -> None:
                 "settlement_marks_snapshot": asdict(funding.api_snapshot) if funding.api_snapshot else None,
             },
             "returns": run_returns(symbol, series, funding, start, protocol, output),
+            "volatility": run_volatility(symbol, series, funding, start, protocol, output),
         }
         results["symbols"][symbol] = asset
         print(f"Finished {symbol}", flush=True)
