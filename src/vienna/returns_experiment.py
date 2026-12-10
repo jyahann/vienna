@@ -30,6 +30,10 @@ def trading_weights(forecast: np.ndarray, threshold_bps: float) -> np.ndarray:
     return np.where(np.abs(forecast) * 10_000 > threshold_bps, np.sign(forecast), 0.0)
 
 
+def forward_open_return(prices: np.ndarray, hours: int) -> np.ndarray:
+    return np.r_[prices[hours:] / prices[:-hours] - 1, np.full(hours, np.nan)]
+
+
 def run_returns(symbol, series, funding, start: str, protocol: Protocol, output: ResearchOutput) -> dict:
     hourly, minute = series["perp_hour"], series["perp_minute"]
     time = hourly.open_time_ms
@@ -38,7 +42,7 @@ def run_returns(symbol, series, funding, start: str, protocol: Protocol, output:
     trend = trailing_trend(hourly.close_price)
     horizons = {}
     for hours in protocol.return_hours:
-        target = np.r_[hourly.open_price[hours:] / hourly.open_price[:-hours] - 1, np.full(hours, np.nan)]
+        target = forward_open_return(hourly.open_price, hours)
         decisions = np.arange(first, len(time) - hours)
         if not np.isfinite(target[decisions]).all():
             raise ValueError(f"{symbol}: incomplete evaluation return labels")

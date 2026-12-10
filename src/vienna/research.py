@@ -12,6 +12,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from .basis_experiment import run_basis
 from .execution import SCENARIOS
 from .inventory import DEFAULT_SYMBOLS
 from .market import inclusive_months
@@ -97,6 +98,7 @@ def run(args: argparse.Namespace, start: str, end: str, working: Path) -> None:
             },
             "returns": run_returns(symbol, series, funding, start, protocol, output),
             "volatility": run_volatility(symbol, series, funding, start, protocol, output),
+            "basis": run_basis(symbol, series, funding, start, protocol, output),
         }
         results["symbols"][symbol] = asset
         print(f"Finished {symbol}", flush=True)
