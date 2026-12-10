@@ -9,10 +9,9 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from urllib.parse import urlencode
-from urllib.request import urlopen
 from xml.etree import ElementTree
 
-from .market import _digest, _write_atomic, inclusive_months
+from .market import _digest, _download, _write_atomic, inclusive_months
 
 CDN = "https://data.binance.vision"
 BUCKET = "https://s3-ap-northeast-1.amazonaws.com/data.binance.vision"
@@ -72,8 +71,7 @@ def _list_objects(prefix: str) -> dict[str, ArchiveObject]:
     query = {"list-type": "2", "prefix": prefix}
     objects = {}
     while True:
-        with urlopen(f"{BUCKET}?{urlencode(query)}", timeout=25) as response:
-            page = ElementTree.fromstring(response.read())
+        page = ElementTree.fromstring(_download(f"{BUCKET}?{urlencode(query)}"))
         for item in page.findall("s3:Contents", namespace):
             key = item.findtext("s3:Key", namespaces=namespace)
             size = item.findtext("s3:Size", namespaces=namespace)
@@ -96,8 +94,7 @@ def _inventory_row(item: tuple[str, str, str, str, dict[str, ArchiveObject]]) ->
         status = "missing archive"
     digest = None
     if status == "available":
-        with urlopen(url + ".CHECKSUM", timeout=25) as response:
-            checksum = response.read().decode("ascii")
+        checksum = _download(url + ".CHECKSUM").decode("ascii")
         digest = _digest(checksum)
     return InventoryRow(symbol, series, month, url, status, objects[key].size if key in objects else None, digest)
 
