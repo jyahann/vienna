@@ -1,0 +1,213 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Vienna · Futures Research</title>
+  <link rel="icon" href="data:,">
+  <style>
+    :root {
+      color-scheme: light;
+      color: #192c29;
+      background: #f5f4ee;
+      font: 16px/1.55 system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { width: min(1060px, calc(100% - 36px)); margin: 0 auto; padding: 48px 0 64px; }
+    header { display: grid; grid-template-columns: 1fr auto; align-items: end; gap: 20px; }
+    h1 { margin: 0; font: 500 clamp(66px, 10vw, 112px)/.9 Georgia, serif; letter-spacing: -.07em; }
+    h2 { margin: 0 0 8px; font: 500 30px/1.15 Georgia, serif; letter-spacing: -.035em; }
+    p { margin: 8px 0 0; }
+    a { color: #155e50; text-underline-offset: 4px; }
+    .subhead { color: #4f625d; font-size: 15px; }
+    nav { display: flex; flex-wrap: wrap; gap: 0 18px; padding-bottom: 3px; }
+    dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; margin: 28px 0;
+      border: 1px solid #cbd5cc; background: #cbd5cc; }
+    dl > div { background: #eef3eb; padding: 15px 18px; min-width: 0; }
+    dt { color: #4f625d; font-size: 14px; }
+    dd { margin: 3px 0 0; font-size: 24px; font-variant-numeric: tabular-nums; }
+    section { margin-top: 24px; padding: 22px; border: 1px solid #cbd5cc; background: #fffef9; }
+    canvas { display: block; width: 100%; height: 270px; margin-top: 12px; }
+    .legend { list-style: none; display: flex; flex-wrap: wrap; gap: 8px 20px; padding: 0;
+      margin: 8px 0 0; font-size: 13px; }
+    .legend i { display: inline-block; width: 12px; height: 3px; margin-right: 6px;
+      vertical-align: middle; border-radius: 2px; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; min-width: 600px; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+    th, td { text-align: right; padding: 9px 8px; border-bottom: 1px solid #e1e7dc; }
+    thead th { font-size: 13px; color: #465a55; vertical-align: bottom; }
+    th:first-child { text-align: left; padding-left: 0; }
+    tr:last-child > * { border-bottom: 0; }
+    @media (max-width: 640px) {
+      main { padding-top: 28px; }
+      header { grid-template-columns: 1fr; gap: 12px; }
+      dl > div { padding: 10px; }
+      dd { font-size: 19px; }
+      section { padding: 14px; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Vienna</h1>
+      <p class="subhead" id="subtitle"></p>
+    </div>
+    <nav aria-label="Experiment files">
+      <a href="metrics.json">Metrics JSON</a>
+      <a href="predictions.csv">Hourly CSV</a>
+    </nav>
+  </header>
+
+  <dl>
+    <div><dt>Evaluated hours</dt><dd id="hours"></dd></div>
+    <div><dt>Ridge trades</dt><dd id="trades"></dd></div>
+    <div><dt>Ridge net return</dt><dd id="net"></dd></div>
+  </dl>
+
+  <section aria-labelledby="equity-heading">
+    <h2 id="equity-heading">Simulated equity</h2>
+    <p class="subhead">Change from starting equity after entry and exit costs. Daily closes shown.</p>
+    <canvas id="chart" role="img" aria-label="Simulated equity curves. Exact summary values appear in the comparison table."></canvas>
+    <ul class="legend" id="legend" aria-label="Equity series"></ul>
+  </section>
+
+  <section aria-labelledby="metrics-heading">
+    <h2 id="metrics-heading">Model comparison</h2>
+    <div class="table-wrap" role="region" aria-labelledby="metrics-heading" tabindex="0">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Model / baseline</th><th scope="col">MAE (bps)</th>
+            <th scope="col">RMSE (bps)</th><th scope="col">Direction</th>
+            <th scope="col">Trades</th><th scope="col">Net return</th><th scope="col">Max drawdown</th>
+          </tr>
+        </thead>
+        <tbody id="results"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="method-heading">
+    <h2 id="method-heading">Experiment design</h2>
+    <p id="method"></p>
+    <p>At most one position per hour, at 1× entry notional. Orders are assumed to fill at the
+      candle boundary with a fixed per-side cost. Funding, liquidation mechanics and variable
+      market impact are outside this simulation.</p>
+  </section>
+</main>
+<script type="application/json" id="report-data">__VIENNA_REPORT_JSON__</script>
+<script>
+  const report = JSON.parse(document.getElementById("report-data").textContent);
+  const {metrics, dates, equity} = report;
+  const config = metrics.config;
+  const setText = (id, value) => { document.getElementById(id).textContent = value; };
+  const number = new Intl.NumberFormat("en", {maximumFractionDigits: 0});
+  const percent = new Intl.NumberFormat("en", {style: "percent", maximumFractionDigits: 2});
+  const date = new Intl.DateTimeFormat("en", {month: "short", day: "numeric", timeZone: "UTC"});
+  const labels = {"Ridge": "Ridge", "Persistence": "Persistence", "Zero": "Zero / flat", "Always long": "Always long"};
+  const colors = {"Ridge": "#147563", "Persistence": "#a14d2b", "Zero": "#5c6665", "Always long": "#536bb1"};
+
+  setText("subtitle", metrics.symbol + " perpetual · 1h · " +
+    metrics.first_evaluated_hour_utc.slice(0, 10) + " to " +
+    metrics.last_evaluated_hour_utc.slice(0, 10) + " UTC");
+  setText("hours", number.format(metrics.evaluated_hours));
+  setText("trades", number.format(metrics.simulation.Ridge.traded_hours));
+  setText("net", percent.format(metrics.simulation.Ridge.net_return));
+  setText("method", "Ridge forecasts the next candle's open-to-close return from the previous " +
+    config.lags + " completed hourly returns. Training starts with " + number.format(config.initial_hours) +
+    " hours and refits every " + config.refit_hours + " hours on the expanding history. " +
+    "Fixed cost is " + config.one_way_cost_bps + " bps per side.");
+
+  for (const [name, result] of Object.entries(metrics.simulation)) {
+    const forecast = metrics.forecast[name];
+    const row = document.getElementById("results").insertRow();
+    const heading = document.createElement("th");
+    heading.scope = "row";
+    heading.textContent = labels[name];
+    row.append(heading);
+    for (const value of [
+      forecast?.mae_bps.toFixed(2) ?? "—", forecast?.rmse_bps.toFixed(2) ?? "—",
+      forecast?.direction_accuracy == null ? "—" : percent.format(forecast.direction_accuracy),
+      number.format(result.traded_hours), percent.format(result.net_return), percent.format(result.max_drawdown)
+    ]) row.insertCell().textContent = value;
+
+    const entry = document.createElement("li");
+    const swatch = document.createElement("i");
+    swatch.style.backgroundColor = colors[name];
+    entry.append(swatch, labels[name]);
+    document.getElementById("legend").append(entry);
+  }
+
+  const canvas = document.getElementById("chart");
+  const context = canvas.getContext("2d");
+  const timestamps = dates.map(Date.parse);
+  const allValues = Object.values(equity).flat();
+  const dataMin = Math.min(1, ...allValues);
+  const dataMax = Math.max(1, ...allValues);
+  const padding = Math.max((dataMax - dataMin) * 0.08, 0.002);
+  const minimum = dataMin - padding;
+  const maximum = dataMax + padding;
+  const timeRange = Math.max(timestamps.at(-1) - timestamps[0], 1);
+
+  function drawChart() {
+    const {width, height} = canvas.getBoundingClientRect();
+    if (width < 100) return;
+    const ratio = window.devicePixelRatio || 1;
+    canvas.width = Math.round(width * ratio);
+    canvas.height = Math.round(height * ratio);
+    context.scale(ratio, ratio);
+    context.font = "12px system-ui";
+    const left = 64;
+    const right = width - 14;
+    const top = 14;
+    const bottom = height - 26;
+    const x = (timestamp) => left + (timestamp - timestamps[0]) / timeRange * (right - left);
+    const y = (value) => top + (maximum - value) / (maximum - minimum) * (bottom - top);
+
+    context.textAlign = "right";
+    context.textBaseline = "middle";
+    context.fillStyle = "#4f625d";
+    for (let step = 0; step <= 4; step++) {
+      const value = minimum + (maximum - minimum) * step / 4;
+      const line = y(value);
+      context.strokeStyle = "#e0e5db";
+      context.beginPath();
+      context.moveTo(left, line);
+      context.lineTo(right, line);
+      context.stroke();
+      context.fillText(percent.format(value - 1), left - 7, line);
+    }
+
+    const ticks = width < 520 ? 2 : 4;
+    context.textBaseline = "top";
+    for (let tick = 0; tick <= ticks; tick++) {
+      const time = timestamps[0] + timeRange * tick / ticks;
+      context.textAlign = tick === 0 ? "left" : tick === ticks ? "right" : "center";
+      context.fillText(date.format(time), x(time), bottom + 8);
+    }
+
+    for (const [name, series] of Object.entries(equity)) {
+      context.strokeStyle = colors[name];
+      context.fillStyle = colors[name];
+      context.lineWidth = name === "Ridge" ? 2.6 : 1.6;
+      if (series.length === 1) {
+        context.fillRect(x(timestamps[0]), y(series[0]), 4, 4);
+        continue;
+      }
+      context.beginPath();
+      context.moveTo(x(timestamps[0]), y(series[0]));
+      for (let index = 1; index < series.length; index++) {
+        context.lineTo(x(timestamps[index]), y(series[index]));
+      }
+      context.stroke();
+    }
+  }
+
+  drawChart();
+  new ResizeObserver(drawChart).observe(canvas);
+</script>
+</body>
+</html>
