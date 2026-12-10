@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import sys
 from dataclasses import asdict
 from datetime import datetime, timezone
 from importlib.resources import files
@@ -18,7 +19,12 @@ from .market import load_candles
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__)
+    if sys.argv[1:2] == ["inventory"]:
+        from .inventory import main as inventory_main
+
+        inventory_main(sys.argv[2:])
+        return
+    parser = argparse.ArgumentParser(description=__doc__, epilog="Subcommand: vienna inventory --help")
     parser.add_argument("--symbol", default="BTCUSDT")
     parser.add_argument("--start", default="2025-01", help="first archive month (YYYY-MM)")
     parser.add_argument("--end", default="2025-12", help="last archive month (YYYY-MM)")
