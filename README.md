@@ -113,6 +113,18 @@ slippage, execution timing and equity. See `vienna research --help` for a
 custom date window or output directory. The [first-pass results](docs/first-pass-results.md)
 summarize both historical windows.
 
+## Study funding microstructure
+
+```sh
+.venv/bin/vienna microstructure inventory
+.venv/bin/vienna microstructure run
+```
+
+The [funding-window study](docs/funding-microstructure.md) matches settlements
+to later control windows and measures trade flow, delayed price movement, and
+top-of-book spreads. The run exports `events.csv`, `open-interest.csv`, and
+`metrics.json` under `runs/funding-microstructure/`.
+
 ## Verify
 
 ```sh
