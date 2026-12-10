@@ -2,8 +2,10 @@ import unittest
 
 import numpy as np
 
+from vienna.execution import SCENARIOS, execute_perp
 from vienna.ledger import ExecutionCost, simulate_ledger
-from vienna.research_data import Funding
+from vienna.market import Candles
+from vienna.research_data import MINUTE_MS, Funding
 
 
 class LedgerTests(unittest.TestCase):
@@ -37,3 +39,22 @@ class LedgerTests(unittest.TestCase):
         self.assertGreater(ledger.commission[-1], 0)
         self.assertEqual(ledger.quantity[-1, 0], 0)
         self.assertAlmostEqual(ledger.equity[-1], 120 / 100 * (1 - 0.001) / (1 + 0.001))
+
+    def test_delayed_entry_uses_next_minute_and_books_intervening_funding(self):
+        decisions = np.array([0, 60, 120]) * MINUTE_MS
+        opens = np.full(3, 100.0)
+        hourly = Candles(decisions, opens, opens, ())
+        minute_opens = np.array([100.0, 110.0, 120.0])
+        minute = Candles(decisions + MINUTE_MS, minute_opens, minute_opens, ())
+        funding = Funding(
+            decisions[1:2] + 1, np.array([0.01]), np.array([8]),
+            np.array([100.0]), np.array([True]), (),
+        )
+        weights = np.array([1.0, 0.0])
+        boundary, delayed = [
+            execute_perp(decisions, weights, hourly, minute, funding, scenario)
+            for scenario in SCENARIOS[:2]
+        ]
+        self.assertEqual(boundary.funding_pnl.sum(), 0)
+        self.assertLess(delayed.funding_pnl[1], 0)
+        self.assertGreater(delayed.price_pnl[1], 0)
