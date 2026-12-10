@@ -9,6 +9,7 @@ import math
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from io import BytesIO, TextIOWrapper
+from itertools import chain
 from pathlib import Path
 from zipfile import ZipFile
 
@@ -71,9 +72,11 @@ def load_trade_day(entry: dict, cache: Path, wanted_minutes: set[int]) -> tuple[
     first_stamp, last_stamp, previous = day_start + DAY_MS, day_start, None
     with ZipFile(BytesIO(content)) as bundle, TextIOWrapper(bundle.open(f"{name}.csv"), encoding="utf-8") as stream:
         reader = csv.reader(stream)
-        if next(reader, None) != TRADE_COLUMNS:
+        first = next(reader, [])
+        if first and first != TRADE_COLUMNS and not first[0].isdigit():
             raise ValueError(f"unexpected aggregate trade schema in {name}")
-        for record in reader:
+        records = chain([first], reader) if first and first != TRADE_COLUMNS else reader
+        for record in records:
             if len(record) != len(TRADE_COLUMNS):
                 raise ValueError(f"invalid aggregate trade row in {name}")
             trade_id, stamp = int(record[0]), int(record[5])

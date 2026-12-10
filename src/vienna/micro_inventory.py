@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
@@ -25,6 +26,17 @@ def day_range(start: str, end: str, *, buffer_days: int = 0) -> list[str]:
 
 def daily_key(symbol: str, series: str, day: str) -> str:
     return f"{DAILY_ROOT}/{series}/{symbol}/{symbol}-{series}-{day}.zip"
+
+
+def _canonical_days(keys, symbol: str, series: str) -> dict[str, str]:
+    prefix = daily_key(symbol, series, "").removesuffix(".zip")
+    pattern = re.compile(rf"{re.escape(prefix)}([0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}})\.zip")
+    days = {}
+    for key in keys:
+        match = pattern.fullmatch(key)
+        if match:
+            days[match[1]] = key
+    return days
 
 
 def daily_inventory(symbols: tuple[str, ...], windows: dict[str, tuple[str, str]]) -> dict:
@@ -57,8 +69,9 @@ def daily_inventory(symbols: tuple[str, ...], windows: dict[str, tuple[str, str]
     jobs = []
     with ThreadPoolExecutor(max_workers=12) as executor:
         for (symbol, series), objects in zip(catalog, executor.map(catalog_series, catalog), strict=True):
-            archived = sorted(key[-14:-4] for key in objects if key.endswith(".zip"))
-            verified = sorted(key[-14:-4] for key in objects if key.endswith(".zip") and key + ".CHECKSUM" in objects)
+            canonical = _canonical_days(objects, symbol, series)
+            archived = sorted(canonical)
+            verified = {day for day, key in canonical.items() if key + ".CHECKSUM" in objects}
             coverage.append({
                 "symbol": symbol, "series": series,
                 "first_archive_day": archived[0] if archived else None,

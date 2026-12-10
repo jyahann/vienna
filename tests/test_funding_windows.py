@@ -4,9 +4,17 @@ import numpy as np
 
 from vienna.funding_windows import interest_metrics, quote_asof, trade_metrics
 from vienna.micro_data import Quotes, Trades
+from vienna.micro_inventory import _canonical_days, daily_key
 
 
 class FundingWindowTests(unittest.TestCase):
+    def test_archive_listing_ignores_alternate_noncanonical_objects(self):
+        good = daily_key("SOLUSDT", "aggTrades", "2020-09-14")
+        backup = daily_key("SOLUSDT", "aggTrades", "2020-09-14-unsorted")
+        nested = good.replace("/SOLUSDT-aggTrades-", "/backup/SOLUSDT-aggTrades-")
+        self.assertEqual(_canonical_days([good, backup, nested, good + ".CHECKSUM"], "SOLUSDT", "aggTrades"),
+                         {"2020-09-14": good})
+
     def test_quotes_use_arrival_time_and_discard_stale_or_invalid_updates(self):
         tape = Quotes(
             np.array([1_000_001, 2_000_000, 3_000_000]), np.array([900_000, 1_900_000, 2_900_000]),
